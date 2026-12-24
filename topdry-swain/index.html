@@ -4126,10 +4126,17 @@ window.KLFS_CFG = {
       root.traverse((o) => {
         if (!o.isMesh) return;
         if (o.name === 'topdry_roof_30deg') {
-          RS.replaceBakedRoofMesh(T, o, { diameterFt: 24, peakDiameterFt: 3, pitchDeg: 30, eave: RS.EAVE });
+          RS.replaceBakedRoofMesh(T, o, { diameterFt: 24, eave: RS.EAVE }, {
+            searchRoot: root,
+            collarName: 'topdry_peak_collar',
+            lidName: 'topdry_peak_lid',
+          });
         }
         if (o.name === 'hopper_bin_roof_30deg') {
-          RS.replaceBakedRoofMesh(T, o, { diameterFt: 19, peakDiameterFt: 3, pitchDeg: 30, eave: { overhangIn: 4, lipIn: 2.5 } });
+          RS.replaceBakedRoofMesh(T, o, { diameterFt: 19, eave: { overhangIn: 4, lipIn: 2.5 } }, {
+            searchRoot: root,
+            lidName: 'hopper_bin_roof_lid',
+          });
         }
       });
     }

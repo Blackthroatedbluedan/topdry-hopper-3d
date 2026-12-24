@@ -31,6 +31,8 @@
       crease = CREASE,
       eave = EAVE,
       useCrease = true,
+      flattenPeakRing = false,
+      skipPeakEndCaps = false,
     } = params;
 
     const R = diameterFt / 2;
@@ -49,27 +51,32 @@
     const pitchAt = (r) => (2 * Math.PI * r) / N;
     const scale = (r) => Math.min(1, (MAX_FEATURE_FRACTION * pitchAt(r) * 12) / featIn);
 
-    const radii = [Re];
-    if (Re > R + 1e-6) radii.push(R);
-    const steps = 8;
-    for (let i = 1; i <= steps; i++) radii.push(R - ((R - rp) * i) / steps);
-
     const profile2 = (r) => {
       const s = scale(r);
       const pitchIn = pitchAt(r) * 12;
       const hw = pitchIn / 2;
+      let ribH = 1;
+      if (flattenPeakRing) {
+        ribH = (r - rp) / Math.max(R - rp, 1e-6);
+        ribH = Math.max(0, Math.min(1, ribH));
+      }
       const pts = [];
-      for (const [x, h] of ribHalf) pts.push([-hw + x * s, h]);
+      for (const [x, h] of ribHalf) pts.push([-hw + x * s, h * ribH]);
       if (useCrease) {
-        const cw = crease.halfWidthIn * s;
+        const cw = crease.halfWidthIn * s * (ribH > 0 ? 1 : 0);
         pts.push([-cw, 0]);
-        pts.push([0, crease.heightIn]);
+        pts.push([0, crease.heightIn * ribH]);
         pts.push([cw, 0]);
       }
-      const lh = ribHalf.map(([x, h]) => [hw - x * s, h]).reverse();
+      const lh = ribHalf.map(([x, h]) => [hw - x * s, h * ribH]).reverse();
       for (const p of lh) pts.push(p);
       return pts;
     };
+
+    const radii = [Re];
+    if (Re > R + 1e-6) radii.push(R);
+    const steps = 8;
+    for (let i = 1; i <= steps; i++) radii.push(R - ((R - rp) * i) / steps);
 
     const pos = [];
     const tri = (a, b, c2) => {
@@ -107,10 +114,8 @@
       }
     }
 
-    for (const [rr, dy] of [
-      [rp, 0],
-      [Re, -lip],
-    ]) {
+    const peakCaps = skipPeakEndCaps ? [[Re, -lip]] : [[rp, 0], [Re, -lip]];
+    for (const [rr, dy] of peakCaps) {
       const pr = profile2(rr);
       for (let k = 0; k < N; k++) {
         const pts = pr.map((_, j) => {
@@ -169,17 +174,75 @@
 
   const FT_TO_M = 0.3048;
 
-  /** Hide a baked roof mesh and attach a REV 3 roof fitted to its world-space bounding box (GLB scenes in metres). */
-  function replaceBakedRoofMesh(T, mesh, params) {
+  function findByName(root, name) {
+    let found = null;
+    root.traverse((o) => {
+      if (o.name === name) found = o;
+    });
+    return found;
+  }
+
+  function horizRadius(box) {
+    return Math.max(
+      Math.max(Math.abs(box.max.x), Math.abs(box.min.x)),
+      Math.max(Math.abs(box.max.z), Math.abs(box.min.z)),
+    );
+  }
+
+  /**
+   * Hide a baked roof mesh and attach a REV 3 roof fitted to the old roof + peak hardware (GLB scenes in metres).
+   * options: { searchRoot, collarName, lidName }
+   */
+  function replaceBakedRoofMesh(T, mesh, params, options = {}) {
     const RS = global.KLFS_ROOF_SHEETS;
+    const searchRoot = options.searchRoot || mesh.parent;
+    const collar = options.collarName ? findByName(searchRoot, options.collarName) : null;
+    const lid = options.lidName ? findByName(searchRoot, options.lidName) : null;
+
     mesh.updateWorldMatrix(true, true);
     const box0 = new T.Box3().setFromObject(mesh);
     const cx = (box0.min.x + box0.max.x) / 2;
     const cz = (box0.min.z + box0.max.z) / 2;
-    const eaveY = box0.min.y + (params.eave.lipIn / 12) * FT_TO_M;
+
+    const eave = params.eave || EAVE;
+    const eaveY = box0.min.y + (eave.lipIn / 12) * FT_TO_M;
+
+    let peakY = box0.max.y;
+    if (collar) {
+      collar.updateWorldMatrix(true, true);
+      peakY = new T.Box3().setFromObject(collar).min.y;
+    } else if (lid) {
+      lid.updateWorldMatrix(true, true);
+      peakY = new T.Box3().setFromObject(lid).min.y;
+    }
+
+    const Re_m = horizRadius(box0);
+    const ovFt = eave.overhangIn / 12;
+    const diameterFt = params.diameterFt || Math.max(6, 2 * (Re_m / FT_TO_M - ovFt));
+
+    let peakDiameterFt = params.peakDiameterFt || 3;
+    if (collar) {
+      const cb = new T.Box3().setFromObject(collar);
+      peakDiameterFt = Math.max(1, (2 * horizRadius(cb)) / FT_TO_M);
+    } else if (lid) {
+      const lb = new T.Box3().setFromObject(lid);
+      peakDiameterFt = Math.max(1, (2 * horizRadius(lb)) / FT_TO_M);
+    }
+
+    const riseFt = Math.max(0.5, (peakY - eaveY) / FT_TO_M);
+    const pitchDeg = pitchDegFromRise(diameterFt, peakDiameterFt, riseFt);
+
     mesh.visible = false;
 
-    const geo = RS.buildBinRoofSheetsGeometry(params);
+    const geo = RS.buildBinRoofSheetsGeometry({
+      ...params,
+      diameterFt,
+      peakDiameterFt,
+      pitchDeg,
+      eave,
+      flattenPeakRing: true,
+      skipPeakEndCaps: true,
+    });
     RS.hardenNormals(geo);
     geo.scale(FT_TO_M, FT_TO_M, FT_TO_M);
 
@@ -189,6 +252,11 @@
     rm.receiveShadow = true;
     mesh.parent.add(rm);
     rm.position.set(cx, eaveY, cz);
+
+    rm.updateWorldMatrix(true, true);
+    const box1 = new T.Box3().setFromObject(rm);
+    rm.position.y += peakY - box1.max.y;
+
     return rm;
   }
 
