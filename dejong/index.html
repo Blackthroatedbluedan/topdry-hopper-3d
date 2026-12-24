@@ -4107,6 +4107,7 @@ three/build/three.module.js:
    *)
 */
 </script>
+<script src="../shared/roofSheetsRev3.js"></script>
 <script>
 window.KLFS_CFG = {
   defaultState: 'after', defaultPreset: 'Overview',
@@ -4738,7 +4739,12 @@ function binGroup(k){
     const wall=mesh(new T.CylinderGeometry(R,R,h.eave,96),galv(Math.round(b.D/2)),g); wall.position.copy(V(b.x,b.y,h.eave/2));
   }
   const rise=h.peak-h.eave;
-  const roof=mesh(new T.ConeGeometry(R+0.6,rise,Math.max(24,Math.round(b.D*0.8))),roofMat,g); roof.position.copy(V(b.x,b.y,h.eave+rise/2));
+  const RS=window.KLFS_ROOF_SHEETS;
+  const peakDiaFt=0.15;
+  const pitch=RS.pitchDegFromRise(b.D, peakDiaFt, rise);
+  const roofGeo=RS.buildBinRoofSheetsGeometry({diameterFt:b.D, peakDiameterFt:peakDiaFt, pitchDeg:pitch, eave:RS.EAVE});
+  RS.hardenNormals(roofGeo);
+  const roof=mesh(roofGeo,roofMat,g); roof.position.copy(V(b.x,b.y,h.eave));
   const cap=mesh(new T.CylinderGeometry(1.3,1.6,1.6,16),roofRibMat,g); cap.position.copy(V(b.x,b.y,h.peak+0.6));
   return g;
 }
@@ -4794,7 +4800,10 @@ for (const e of S.equipment){
   if (e.type==='hopper_bin'){ const cx=num(e.x_ft_east_of_B07), cy=num(e.y_ft_north_of_B07);
     const m=mesh(new T.CylinderGeometry(3,3,8,32),hopperMat,scene); m.position.copy(V(cx,cy,5+4));
     const hp=mesh(new T.CylinderGeometry(3,0.6,5,32,1,true),hopperMat,scene); hp.material.side=T.DoubleSide; hp.position.copy(V(cx,cy,2.5));
-    const rf=mesh(new T.ConeGeometry(3.2,1.2,32),roofMat,scene); rf.position.copy(V(cx,cy,13.1+0.6));
+    const RS=window.KLFS_ROOF_SHEETS; const hopD=6.4; const hopRise=1.2; const hopPitch=RS.pitchDegFromRise(hopD,0.15,hopRise);
+    const hopGeo=RS.buildBinRoofSheetsGeometry({diameterFt:hopD, peakDiameterFt:0.15, pitchDeg:hopPitch, eave:RS.EAVE});
+    RS.hardenNormals(hopGeo);
+    const rf=mesh(hopGeo,roofMat,scene); rf.position.copy(V(cx,cy,13.1));
     for(let j=0;j<4;j++){const a=Math.PI/4+j*Math.PI/2; beam([cx+2.6*Math.cos(a),cy+2.6*Math.sin(a),0],[cx+2.6*Math.cos(a),cy+2.6*Math.sin(a),5.2],0.4,steel,scene);} }
   if (e.type==='white_tank'){ const cx=num(e.x_ft_east_of_B07), cy=num(e.y_ft_north_of_B07);
     const m=mesh(new T.CylinderGeometry(6,6,40,40),tankMat,scene); m.position.copy(V(cx,cy,20));
