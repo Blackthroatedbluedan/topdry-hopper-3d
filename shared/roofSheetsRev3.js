@@ -56,10 +56,8 @@
       const pitchIn = pitchAt(r) * 12;
       const hw = pitchIn / 2;
       let ribH = 1;
-      if (flattenPeakRing) {
-        ribH = (r - rp) / Math.max(R - rp, 1e-6);
-        ribH = Math.max(0, Math.min(1, ribH));
-      }
+      // Flatten only at the peak ring (under collar/lid), not along the whole slope.
+      if (flattenPeakRing && Math.abs(r - rp) < 1e-4) ribH = 0;
       const pts = [];
       for (const [x, h] of ribHalf) pts.push([-hw + x * s, h * ribH]);
       if (useCrease) {
@@ -182,11 +180,11 @@
     return found;
   }
 
+  /** Half of the horizontal extent of a world-space AABB (about its own centre, not the origin). */
   function horizRadius(box) {
-    return Math.max(
-      Math.max(Math.abs(box.max.x), Math.abs(box.min.x)),
-      Math.max(Math.abs(box.max.z), Math.abs(box.min.z)),
-    );
+    const rx = (box.max.x - box.min.x) / 2;
+    const rz = (box.max.z - box.min.z) / 2;
+    return Math.max(rx, rz);
   }
 
   /**
@@ -234,14 +232,15 @@
 
     mesh.visible = false;
 
+    const sealPeak = options.sealPeak !== false;
     const geo = RS.buildBinRoofSheetsGeometry({
       ...params,
       diameterFt,
       peakDiameterFt,
       pitchDeg,
       eave,
-      flattenPeakRing: true,
-      skipPeakEndCaps: true,
+      flattenPeakRing: sealPeak,
+      skipPeakEndCaps: sealPeak,
     });
     RS.hardenNormals(geo);
     geo.scale(FT_TO_M, FT_TO_M, FT_TO_M);
